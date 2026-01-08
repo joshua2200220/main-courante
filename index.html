@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Main courante – Sécurité</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#007bff">
+<link rel="icon" sizes="128x128" href="icon-128.png">
+<link rel="apple-touch-icon" href="icon-128.png">
+
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial;background:#f2f2f2;padding:10px}
+.box{background:#fff;padding:20px;border-radius:10px;max-width:420px;margin:20px auto}
+h2,h3{text-align:center}
+input,select,textarea,button{
+  width:100%;padding:10px;margin:5px 0;
+  border-radius:6px;border:1px solid #ccc;font-size:16px
+}
+button{background:#007bff;color:#fff;border:none;cursor:pointer}
+button:hover{opacity:.9}
+.hidden{display:none}
+.relative{position:relative}
+.eye{position:absolute;right:10px;top:50%;transform:translateY(-50%);cursor:pointer}
+.incident{border:1px solid #ccc;padding:8px;margin:8px 0;border-radius:6px}
+img{max-width:100%;border-radius:6px;margin-top:5px}
+#preview{display:none}
+.admin{background:#ffeeba;padding:10px;border-radius:6px;margin-bottom:10px}
+.actions{display:flex;gap:5px;margin-top:5px}
+.actions button{flex:1;font-size:14px}
+.red{background:#dc3545}
+.edit{background:#ffc107;color:#000}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div class="box" id="loginBox">
+  <h2>Connexion</h2>
+  <input id="loginUser" placeholder="Identifiant">
+  <div class="relative">
+    <input id="loginPass" type="password" placeholder="Mot de passe">
+    <span class="eye" onclick="togglePass()">👁️</span>
+  </div>
+  <button onclick="login()">Connexion</button>
+  <div id="loginError" style="color:red"></div>
+</div>
+
+<!-- APP -->
+<div class="box hidden" id="app">
+
+<!-- ADMIN -->
+<div class="admin hidden" id="adminBox">
+  <h3>Administration</h3>
+  <input id="newAgentId" placeholder="Identifiant agent">
+  <input id="newAgentPass" placeholder="Mot de passe agent">
+  <label>
+    <input type="checkbox" id="newAgentAdmin"> Administrateur
+  </label>
+  <button onclick="addAgent()">Créer l’agent</button>
+  <div id="agentList"></div>
+</div>
+
+<h3>Main courante</h3>
+<form id="incidentForm">
+  <label>Date et heure</label>
+  <input type="datetime-local" id="incidentDate" required>
+
+  <label>Type</label>
+  <select id="type">
+    <option>Observation</option>
+    <option>Contrôle</option>
+    <option>Incident</option>
+    <option>Autre</option>
+  </select>
+
+  <textarea id="note" placeholder="Description / note"></textarea>
+
+  <button type="button" onclick="photoGallery.click()">📁 Choisir dans la galerie</button>
+  <input type="file" id="photoGallery" accept="image/*" class="hidden">
+
+  <button type="button" onclick="photoCamera.click()">📷 Prendre une photo</button>
+  <input type="file" id="photoCamera" accept="image/*" capture="environment" class="hidden">
+
+  <img id="preview">
+  <button>Enregistrer</button>
+</form>
+
+<h3>Historique</h3>
+<div id="list"></div>
+
+<button onclick="logout()">Déconnexion</button>
+</div>
+
+<script>
+// ===== INIT =====
+let agents = JSON.parse(localStorage.getItem("agents")) || [];
+if(!agents.find(a=>a.id==="Admin")){
+  agents.push({id:"Admin",pass:"250825",admin:true});
+  localStorage.setItem("agents",JSON.stringify(agents));
+}
+let incidents = JSON.parse(localStorage.getItem("incidents")) || [];
+let currentUser=null,isAdmin=false,editIndex=-1;
+
+// ===== LOGIN =====
+function togglePass(){
+  loginPass.type = loginPass.type==="password"?"text":"password";
+}
+function login(){
+  const a=agents.find(x=>x.id===loginUser.value&&x.pass===loginPass.value);
+  if(!a){loginError.textContent="Identifiants incorrects";return;}
+  currentUser=a.id;isAdmin=a.admin;
+  loginBox.classList.add("hidden");
+  app.classList.remove("hidden");
+  if(isAdmin){adminBox.classList.remove("hidden");renderAgents();}
+  renderIncidents();
+}
+function logout(){location.reload();}
+
+// ===== ADMIN (MODIFIÉ UNIQUEMENT ICI) =====
+function addAgent(){
+  agents.push({id:newAgentId.value,pass:newAgentPass.value,admin:newAgentAdmin.checked});
+  localStorage.setItem("agents",JSON.stringify(agents));
+  renderAgents();
+}
+
+function renderAgents(){
+  agentList.innerHTML="";
+  agents.forEach((a,i)=>{
+    agentList.innerHTML+=`
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0">
+        <span>${a.id} ${a.admin?"(Admin)":""}</span>
+        ${a.id!=="Admin"
+          ? `<button class="red" onclick="delAgent(${i})">❌</button>`
+          : ""
+        }
+      </div>
+    `;
+  });
+}
+
+function delAgent(i){
+  if(confirm("Supprimer cet agent ?")){
+    agents.splice(i,1);
+    localStorage.setItem("agents",JSON.stringify(agents));
+    renderAgents();
+  }
+}
+
+// ===== PHOTO PREVIEW =====
+photoGallery.onchange=photoCamera.onchange=()=>{
+  const f=photoCamera.files[0]||photoGallery.files[0];
+  if(!f)return;
+  const r=new FileReader();
+  r.onload=e=>{preview.src=e.target.result;preview.style.display="block";}
+  r.readAsDataURL(f);
+};
+
+// ===== SAVE =====
+incidentForm.onsubmit=e=>{
+  e.preventDefault();
+  const f=photoCamera.files[0]||photoGallery.files[0];
+  if(f){
+    const r=new FileReader();
+    r.onload=e=>saveIncident(e.target.result);
+    r.readAsDataURL(f);
+  }else{
+    saveIncident(editIndex>=0?incidents[editIndex].img:"");
+  }
+};
+
+function saveIncident(img){
+  const obj={
+    user:currentUser,
+    date:incidentDate.value,
+    type:type.value,
+    note:note.value,
+    img
+  };
+  if(editIndex>=0){incidents[editIndex]=obj;editIndex=-1;}
+  else incidents.push(obj);
+
+  localStorage.setItem("incidents",JSON.stringify(incidents));
+  incidentForm.reset();preview.style.display="none";
+  renderIncidents();
+}
+
+// ===== DISPLAY =====
+function renderIncidents(){
+  list.innerHTML="";
+  incidents
+    .filter(i=>isAdmin||i.user===currentUser)
+    .forEach((i,n)=>{
+      const d=new Date(i.date);
+      const dateFR=
+        String(d.getDate()).padStart(2,"0")+"/"+
+        String(d.getMonth()+1).padStart(2,"0")+"/"+
+        d.getFullYear()+" à "+
+        String(d.getHours()).padStart(2,"0")+":"+
+        String(d.getMinutes()).padStart(2,"0");
+
+      list.innerHTML+=`
+      <div class="incident">
+        <b>${i.type}</b> – ${i.user}<br>
+        ${dateFR}<br>
+        ${i.note}<br>
+        ${i.img?`<img src="${i.img}">`:""}
+        ${(isAdmin||i.user===currentUser)?`
+        <div class="actions">
+          <button class="edit" onclick="editIncident(${n})">✏️ Modifier</button>
+          <button class="red" onclick="delIncident(${n})">❌ Supprimer</button>
+        </div>`:""}
+      </div>`;
+    });
+}
+
+function editIncident(i){
+  const x=incidents[i];
+  incidentDate.value=x.date;
+  type.value=x.type;
+  note.value=x.note;
+  if(x.img){preview.src=x.img;preview.style.display="block";}
+  editIndex=i;
+}
+
+function delIncident(i){
+  if(confirm("Supprimer cette main courante ?")){
+    incidents.splice(i,1);
+    localStorage.setItem("incidents",JSON.stringify(incidents));
+    renderIncidents();
+  }
+}
+</script>
+</body>
+</html>
